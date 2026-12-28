@@ -14,6 +14,10 @@ on:
         required: false
         type: boolean
         default: false
+      proxy_mode:
+        description: '单次覆盖代理模式 residential/auto/off（留空用仓库变量 PROXY_MODE）'
+        required: false
+        default: ''
 
 permissions:
   actions: write
@@ -52,7 +56,7 @@ jobs:
       # 订阅链接在 Secret PROXY_SUB_URL 里,不要写进变量(公开仓库日志会明文显示变量值)
       - name: 设置代理 (mihomo)
         env:
-          PROXY_MODE: ${{ vars.PROXY_MODE || 'residential' }}
+          PROXY_MODE: ${{ inputs.proxy_mode || vars.PROXY_MODE || 'residential' }}
           PROXY_SUB_URL: ${{ secrets.PROXY_SUB_URL }}
         run: python -u scripts/setup_proxy.py
 
