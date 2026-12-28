@@ -93,7 +93,7 @@ jobs:
 
       # 更新时间到time.txt,避免6个月未更新导致工作流暂停
       - name: 🕒 更新时间
-        if: ${{ github.event_name != 'workflow_dispatch' || !inputs.proxy_test }}
+        if: ${{ always() && (github.event_name != 'workflow_dispatch' || !inputs.proxy_test) }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"

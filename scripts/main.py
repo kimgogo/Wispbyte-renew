@@ -1027,7 +1027,7 @@ def restart_server(sb, identifier: str) -> bool:
 
 
 # ====================== 账号处理 ======================
-def process_account(idx: int, email: str, password: str, tg_token: str, tg_chat: str):
+def process_account(idx: int, email: str, password: str, tg_token: str, tg_chat: str) -> bool:
     log(f"{'='*50}")
     log(f"开始处理账号 {idx} | {mask_email(email)}")
     log(f"{'='*50}")
@@ -1049,13 +1049,14 @@ def process_account(idx: int, email: str, password: str, tg_token: str, tg_chat:
                 screenshot = take_screenshot(sb, idx, "login-fail")
                 send_tg_photo(tg_token, tg_chat, screenshot,
                               f"❌ 登录失败\n账号: {email}\n\nWispbyte Auto Restart")
-                return
+                return False
             servers = get_servers(sb)
             if not servers:
                 screenshot = take_screenshot(sb, idx, "no-server")
                 send_tg_photo(tg_token, tg_chat, screenshot,
                               f"❌ 未找到服务器\n账号: {email}\n\nWispbyte Auto Restart")
-                return
+                return False
+            all_success = True
             for si, server_id in enumerate(servers, start=1):
                 console_url = CONSOLE_URL_TEMPLATE.format(identifier=server_id)
                 sb.get(console_url)
@@ -1067,8 +1068,10 @@ def process_account(idx: int, email: str, password: str, tg_token: str, tg_chat:
                     screenshot = take_screenshot(sb, idx, f"console-error-{si}")
                     send_tg_photo(tg_token, tg_chat, screenshot,
                                   f"⚠️ 控制台连接错误，跳过重启\n\n账号: {email}\n服务器: {server_id}\n\nWispbyte Auto Restart")
+                    all_success = False
                     continue
                 success = restart_server(sb, server_id)
+                all_success = all_success and success
                 suffix = f"done-{si}" if len(servers) > 1 else "done"
                 screenshot = take_screenshot(sb, idx, suffix)
                 status_icon = "✅" if success else "❌"
@@ -1080,11 +1083,13 @@ def process_account(idx: int, email: str, password: str, tg_token: str, tg_chat:
                     f"Wispbyte Auto Restart"
                 )
                 send_tg_photo(tg_token, tg_chat, screenshot, caption)
+            return all_success
         except Exception as e:
             log(f"账号 {idx} 处理异常: {e}", "ERROR")
             screenshot = take_screenshot(sb, idx, "exception")
             send_tg_photo(tg_token, tg_chat, screenshot,
                           f"❌ 脚本异常\n账号: {email}\n信息: {str(e)[:200]}\n\nWispbyte Auto Restart")
+            return False
 
 
 # ====================== 账号加载 & 入口 ======================
@@ -1158,13 +1163,18 @@ def main():
         selected = [(idx, email, password)
                     for idx, (email, password) in enumerate(all_accounts, start=1)]
         log("未指定账号，运行全部账号")
+    failures = 0
     for run_order, (idx, email, password) in enumerate(selected):
         if run_order > 0:
             rotate_proxy()
-        process_account(idx, email, password, tg_token, tg_chat)
+        if not process_account(idx, email, password, tg_token, tg_chat):
+            failures += 1
         if run_order < len(selected) - 1:
             time.sleep(5)
     log("所有账号处理完毕")
+    if failures:
+        log(f"{failures} 个账号处理失败", "ERROR")
+        sys.exit(1)
 
 
 if __name__ == "__main__":
