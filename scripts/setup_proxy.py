@@ -266,26 +266,6 @@ def main():
     except Exception as exc:
         fail(f"wispbyte.com not reachable via proxy: {exc}")
 
-    # Turnstile widget script must load through the proxy, otherwise the
-    # login page shows "Verification failed" even though the site opens.
-    for url in (
-        "https://challenges.cloudflare.com/turnstile/v0/api.js",
-        "https://wispbyte.com/client",
-    ):
-        try:
-            started = time.time()
-            resp = requests.get(
-                url,
-                proxies={"http": PROXY_SERVER, "https": PROXY_SERVER},
-                timeout=30,
-            )
-            log(
-                f"check {url}: HTTP {resp.status_code}, "
-                f"{len(resp.content)} bytes, {time.time() - started:.1f}s"
-            )
-        except Exception as exc:
-            log(f"check {url}: FAILED {type(exc).__name__}: {exc}"[:220])
-
     github_env = os.environ.get("GITHUB_ENV")
     if github_env:
         with open(github_env, "a", encoding="utf-8") as fh:
