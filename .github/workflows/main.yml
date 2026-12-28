@@ -9,6 +9,11 @@ on:
         description: '指定邮箱账号（留空运行全部，多个用逗号分隔）'
         required: false
         default: ''
+      proxy_test:
+        description: '只测试代理连通性，不执行重启脚本'
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   actions: write
@@ -41,15 +46,18 @@ jobs:
       - name: 安装 Python 依赖
         run: |
           python -m pip install --upgrade pip
-          pip install seleniumbase pyvirtualdisplay requests
+          pip install seleniumbase pyvirtualdisplay requests pyyaml
 
-      - name: 启用 WARP 网络
-        uses: fscarmen/warp-on-actions@v1.3
-        with:
-          stack: dual
-          mode: client
+      # 代理模式由仓库变量 PROXY_MODE 控制: residential(住宅落地) / auto(自动选择) / off(直连)
+      # 订阅链接在 Secret PROXY_SUB_URL 里,不要写进变量(公开仓库日志会明文显示变量值)
+      - name: 设置代理 (mihomo)
+        env:
+          PROXY_MODE: ${{ vars.PROXY_MODE || 'residential' }}
+          PROXY_SUB_URL: ${{ secrets.PROXY_SUB_URL }}
+        run: python -u scripts/setup_proxy.py
 
       - name: 执行重启脚本
+        if: ${{ github.event_name != 'workflow_dispatch' || !inputs.proxy_test }}
         env:
           WISPBYTE_1: ${{ secrets.WISPBYTE_1 }}
           WISPBYTE_2: ${{ secrets.WISPBYTE_2 }}
@@ -72,6 +80,7 @@ jobs:
 
       # 更新时间到time.txt,避免6个月未更新导致工作流暂停
       - name: 🕒 更新时间
+        if: ${{ github.event_name != 'workflow_dispatch' || !inputs.proxy_test }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
@@ -85,7 +94,7 @@ jobs:
           fi
 
       - name: 清理历史运行记录
-        if: always()
+        if: ${{ always() && (github.event_name != 'workflow_dispatch' || !inputs.proxy_test) }}
         uses: Mattraks/delete-workflow-runs@v2
         with:
           token: ${{ github.token }}

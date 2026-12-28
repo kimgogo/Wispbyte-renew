@@ -7,6 +7,9 @@ import json
 import logging
 import tempfile
 import subprocess
+import re
+import urllib.parse
+import urllib.request
 from pathlib import Path
 from datetime import datetime
 from typing import List, Tuple, Optional
@@ -21,6 +24,13 @@ LOGIN_URL = "https://wispbyte.com/client"
 CONSOLE_URL_TEMPLATE = "https://wispbyte.com/client/servers/{identifier}/console"
 
 WORKSPACE = os.environ.get("GITHUB_WORKSPACE", str(Path.cwd()))
+
+# 本地 mihomo 代理(scripts/setup_proxy.py 启动,模式由仓库变量 PROXY_MODE 控制)
+# 为空表示直连(PROXY_MODE=off)
+PROXY_SERVER = os.environ.get("PROXY_SERVER", "").strip()
+REQUEST_PROXIES = (
+    {"http": PROXY_SERVER, "https": PROXY_SERVER} if PROXY_SERVER else None
+)
 OUTPUT_DIR = Path(WORKSPACE) / "output/screenshots"
 OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 
@@ -76,7 +86,8 @@ def send_tg_photo(token: str, chat_id: str, photo_path: str, caption: str):
                 url,
                 data={"chat_id": chat_id, "caption": caption},
                 files={"photo": f},
-                timeout=30
+                timeout=30,
+                proxies=REQUEST_PROXIES
             )
         resp.raise_for_status()
         log("Telegram 图片通知发送成功")
@@ -84,35 +95,44 @@ def send_tg_photo(token: str, chat_id: str, photo_path: str, caption: str):
         log(f"Telegram 通知异常: {e}", "ERROR")
 
 
-def restart_warp():
-    log("正在重启 WARP 以更换 IP...")
+def rotate_proxy():
+    """多账号之间重新测速选节点,尽量换一个出口 IP(避免同 IP 多账号风控)。"""
+    if not PROXY_SERVER:
+        log("直连模式(PROXY_MODE=off),跳过出口轮换")
+        return True
+    log("正在重新测速代理节点以更换出口 IP...")
     try:
-        old_ip = requests.get("https://api.ipify.org", timeout=10).text
-        log(f"当前 IP: {old_ip}")
+        old_ip = requests.get(
+            "https://api.ipify.org", timeout=15, proxies=REQUEST_PROXIES
+        ).text.strip()
+        log(f"当前出口 IP: {re.sub(r'(\d+\.\d+)\..*', r'\1.*.*', old_ip)}")
     except Exception:
         pass
     try:
-        subprocess.run(["sudo", "warp-cli", "--accept-tos", "disconnect"],
-                       check=False, timeout=30, capture_output=True)
+        query = urllib.parse.urlencode(
+            {"url": "https://www.gstatic.com/generate_204", "timeout": "15000"}
+        )
+        for group in ("⚡ 自动选择", "🏠 住宅自动"):
+            url = (
+                "http://127.0.0.1:9090/group/"
+                + urllib.parse.quote(group)
+                + "/delay?"
+                + query
+            )
+            try:
+                with urllib.request.urlopen(url, timeout=60) as resp:
+                    resp.read()
+            except Exception as e:
+                log(f"节点组 {group} 测速异常: {e}", "WARN")
         time.sleep(3)
-        try:
-            subprocess.run(["sudo", "warp-cli", "--accept-tos", "registration", "delete"],
-                           check=True, timeout=30, capture_output=True)
-        except subprocess.CalledProcessError:
-            pass
-        subprocess.run(["sudo", "warp-cli", "--accept-tos", "registration", "new"],
-                       check=True, timeout=30, capture_output=True)
-        time.sleep(3)
-        subprocess.run(["sudo", "warp-cli", "--accept-tos", "connect"],
-                       check=True, timeout=30, capture_output=True)
-        time.sleep(10)
-        new_ip = requests.get("https://api.ipify.org", timeout=10).text
-        log(f"WARP 重连成功，新 IP: {new_ip}")
+        new_ip = requests.get(
+            "https://api.ipify.org", timeout=20, proxies=REQUEST_PROXIES
+        ).text.strip()
+        log(f"代理轮换完成,新出口 IP: {re.sub(r'(\d+\.\d+)\..*', r'\1.*.*', new_ip)}")
         return True
     except Exception as e:
-        log(f"WARP 重连失败: {e}", "ERROR")
+        log(f"代理轮换失败: {e}", "ERROR")
         return False
-
 
 def take_screenshot(sb, account_index: int, suffix: str) -> str:
     timestamp = datetime.now().strftime("%H%M%S")
@@ -939,7 +959,10 @@ def process_account(idx: int, email: str, password: str, tg_token: str, tg_chat:
     user_data_dir = tempfile.mkdtemp(prefix=f"wisp_usr_{idx}_")
     with SB(uc=True, test=True, locale="en", headed=False,
             user_data_dir=user_data_dir,
-            chromium_arg="--disable-blink-features=AutomationControlled") as sb:
+            chromium_arg=(
+                "--disable-blink-features=AutomationControlled"
+                + (f" --proxy-server={PROXY_SERVER}" if PROXY_SERVER else "")
+            )) as sb:
         try:
             if not login(sb, email, password):
                 screenshot = take_screenshot(sb, idx, "login-fail")
@@ -1056,7 +1079,7 @@ def main():
         log("未指定账号，运行全部账号")
     for run_order, (idx, email, password) in enumerate(selected):
         if run_order > 0:
-            restart_warp()
+            rotate_proxy()
         process_account(idx, email, password, tg_token, tg_chat)
         if run_order < len(selected) - 1:
             time.sleep(5)
