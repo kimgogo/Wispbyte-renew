@@ -27,6 +27,7 @@ jobs:
   restart:
     name: 执行重启脚本
     runs-on: ubuntu-latest
+    timeout-minutes: 90
     strategy:
       fail-fast: false
 
@@ -42,15 +43,12 @@ jobs:
       - name: 安装系统依赖
         run: |
           sudo apt-get update
-          sudo apt-get install -y xvfb ffmpeg unzip curl gnupg
-          wget -q -O /tmp/google-chrome-stable_current_amd64.deb \
-            https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb
-          sudo dpkg -i /tmp/google-chrome-stable_current_amd64.deb || sudo apt-get install -f -y
+          sudo apt-get install -y xvfb
 
       - name: 安装 Python 依赖
         run: |
           python -m pip install --upgrade pip
-          pip install seleniumbase pyvirtualdisplay requests pyyaml
+          pip install "camoufox[geoip]" requests pyyaml
 
       # 代理模式由仓库变量 PROXY_MODE 控制: residential(住宅落地) / auto(自动选择) / off(直连)
       # 订阅链接在 Secret PROXY_SUB_URL 里,不要写进变量(公开仓库日志会明文显示变量值)
@@ -67,6 +65,23 @@ jobs:
           stack: dual
           mode: client
 
+      - name: Resolve Camoufox dir
+        id: cfp
+        run: python -c "from camoucore.camoucat.pkgman import INSTALL_DIR; print('dir=' + str(INSTALL_DIR))" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Camoufox browser
+        id: cache-camou
+        uses: actions/cache@v5
+        with:
+          path: ${{ steps.cfp.outputs.dir }}
+          key: camoucat-v159.0-beta.48-${{ runner.os }}
+
+      - name: Fetch Camoufox binary
+        if: steps.cache-camou.outputs.cache-hit != 'true'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python -m camoufox fetch
+
       - name: 执行重启脚本
         if: ${{ github.event_name != 'workflow_dispatch' || !inputs.proxy_test }}
         env:
@@ -78,9 +93,8 @@ jobs:
           TG_BOT_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
           TG_CHAT_ID: ${{ secrets.TG_CHAT_ID }}
           INPUT_ACCOUNTS: ${{ inputs.accounts }}
-          HEADED: '1'
-          CDP_LOGIN: '1'
-        run: xvfb-run -a -s '-screen 0 1920x1080x24' python -u scripts/main.py
+          PROXY_MODE_ACTIVE: ${{ inputs.proxy_mode || vars.PROXY_MODE || 'residential' }}
+        run: xvfb-run --auto-servernum --server-args="-screen 0 1920x1080x24" python -u scripts/main.py
 
 #      - name: 上传截图
 #        if: always()
