@@ -43,10 +43,20 @@ jobs:
 
       # 住宅落地代理:订阅链接在 Secret PROXY_SUB_URL 里(公开仓库不要写进变量,日志会明文显示)
       - name: 设置代理 (mihomo)
+        id: proxy
+        continue-on-error: true
         env:
           PROXY_SUB_URL: ${{ secrets.PROXY_SUB_URL }}
         run: python -u scripts/setup_proxy.py
 
+
+      # 住宅代理设置失败时兜底走 WARP
+      - name: 启用 WARP 网络（兜底）
+        if: ${{ steps.proxy.outcome == 'failure' }}
+        uses: fscarmen/warp-on-actions@v1.3
+        with:
+          stack: dual
+          mode: client
 
       - name: Resolve Camoufox dir
         id: cfp

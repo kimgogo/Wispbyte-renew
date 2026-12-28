@@ -44,7 +44,7 @@
 | `TG_CHAT_ID` | Telegram Chat ID（可选） | `123456789` |
 | `PROXY_SUB_URL` | mihomo/Clash 订阅链接（必填，住宅落地代理） | `https://example.com/sub?token=...` |
 
-> 订阅链接含 token，只能放 Secret `PROXY_SUB_URL`，不要放变量：公开仓库的运行日志会明文显示变量值。出口固定走订阅里的 OpenVPN 住宅节点链式落地。
+> 订阅链接含 token，只能放 Secret `PROXY_SUB_URL`，不要放变量：公开仓库的运行日志会明文显示变量值。出口固定走订阅里的 OpenVPN 住宅节点链式落地；代理设置失败时自动兜底走 WARP。
 
 > 账号格式：`邮箱-----密码`，分隔符为 **五个连字符** `-----`。
 

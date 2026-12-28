@@ -9,6 +9,7 @@ import json
 import logging
 import os
 import re
+import subprocess
 import sys
 import time
 from datetime import datetime
@@ -23,7 +24,7 @@ LOGIN_URL = "https://wispbyte.com/client"
 CONSOLE_URL_TEMPLATE = "https://wispbyte.com/client/servers/{identifier}/console"
 WB_SITEKEY = "0x4AAAAAABT6wll55Cy1WYrA"
 
-# setup_proxy.py 导出 PROXY_SERVER（本地 mihomo 住宅落地代理）
+# setup_proxy.py 导出 PROXY_SERVER（本地 mihomo 住宅落地代理）；为空表示走 WARP 兜底
 PROXY_SERVER = os.environ.get("PROXY_SERVER", "").strip()
 REQUEST_PROXIES = (
     {"http": PROXY_SERVER, "https": PROXY_SERVER} if PROXY_SERVER else None
@@ -69,14 +70,40 @@ def send_tg_photo(token: str, chat_id: str, photo_path: str, caption: str):
         log(f"Telegram 通知异常: {e}", "ERROR")
 
 
+def restart_warp():
+    log("正在重启 WARP 以更换 IP...")
+    try:
+        old_ip = requests.get("https://api.ipify.org", timeout=10).text
+        log(f"当前 IP: {mask_ip(old_ip)}")
+    except Exception:
+        pass
+    try:
+        subprocess.run(["sudo", "warp-cli", "--accept-tos", "disconnect"], check=False, timeout=30, capture_output=True)
+        time.sleep(3)
+        try:
+            subprocess.run(["sudo", "warp-cli", "--accept-tos", "registration", "delete"], check=True, timeout=30, capture_output=True)
+        except subprocess.CalledProcessError:
+            pass
+        subprocess.run(["sudo", "warp-cli", "--accept-tos", "registration", "new"], check=True, timeout=30, capture_output=True)
+        time.sleep(3)
+        subprocess.run(["sudo", "warp-cli", "--accept-tos", "connect"], check=True, timeout=30, capture_output=True)
+        time.sleep(10)
+        new_ip = requests.get("https://api.ipify.org", timeout=10).text
+        log(f"WARP 重连成功，新 IP: {mask_ip(new_ip)}")
+        return True
+    except Exception as e:
+        log(f"WARP 重连失败: {e}", "ERROR")
+        return False
+
+
 def mask_ip(ip: str) -> str:
     return re.sub(r"(\d+\.\d+)\..*", r"\1.*.*", ip.strip())
 
 
 def rotate_proxy():
-    """换出口 IP：触发 mihomo 两组重新测速。"""
+    """换出口 IP：代理模式触发 mihomo 两组重新测速，WARP 兜底模式重连 WARP。"""
     if not PROXY_SERVER:
-        return True
+        return restart_warp()
     log("正在轮换代理出口...")
     try:
         old_ip = requests.get("https://api.ipify.org", proxies=REQUEST_PROXIES, timeout=15).text
