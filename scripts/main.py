@@ -565,7 +565,74 @@ def _execute_reward_ad_watch(sb, identifier: str) -> bool:
 
 
 # ====================== 登录流程 ======================
+def login_cdp(sb, email: str, password: str) -> bool:
+    """Login via SeleniumBase CDP Mode (successor to plain UC Mode).
+
+    WebDriver stays disconnected while Turnstile evaluates, and the
+    checkbox is clicked through CDP instead of PyAutoGUI.
+    """
+    log("访问登录页 (CDP Mode)...")
+    sb.activate_cdp_mode(LOGIN_URL)
+    time.sleep(6)
+    solved = False
+    for attempt in range(1, 4):
+        try:
+            sb.solve_captcha()
+            log(f"CDP 点击 Turnstile (第 {attempt} 次)")
+        except Exception as e:
+            log(f"CDP 点击 Turnstile 异常: {e}", "WARN")
+        for _ in range(20):
+            try:
+                token_len = sb.cdp.evaluate(
+                    "document.querySelector("
+                    "'input[name=\"cf-turnstile-response\"]')?.value?.length || 0"
+                )
+            except Exception:
+                token_len = 0
+            if token_len and int(token_len) > 20:
+                solved = True
+                break
+            time.sleep(1)
+        if solved:
+            break
+    if not solved:
+        log("登录 Turnstile 未通过 (CDP)", "ERROR")
+        try:
+            sb.driver.reconnect()
+        except Exception:
+            pass
+        return False
+    log("✅ Turnstile 验证成功 (CDP)")
+    sb.cdp.type('input#login-email', email)
+    time.sleep(0.5)
+    sb.cdp.type('input#login-password', password)
+    time.sleep(0.5)
+    log("提交登录...")
+    sb.cdp.click('button.auth-submit')
+    time.sleep(3)
+    try:
+        sb.driver.reconnect()
+    except Exception:
+        pass
+    return True
+
+
 def login(sb, email: str, password: str) -> bool:
+    if os.environ.get("CDP_LOGIN") == "1":
+        if not login_cdp(sb, email, password):
+            return False
+        log("等待跳转到仪表盘...")
+        for _ in range(15):
+            if "/dashboard" in sb.get_current_url() or "/client/dashboard" in sb.get_current_url():
+                break
+            time.sleep(1)
+        else:
+            log("登录后未成功跳转到仪表盘", "ERROR")
+            return False
+        block_ads_modals(sb)
+        dismiss_guide_dialog(sb)
+        log("✅ 登录成功")
+        return True
     log("访问登录页...")
     sb.uc_open_with_reconnect(LOGIN_URL, reconnect_time=10)
     time.sleep(4)
