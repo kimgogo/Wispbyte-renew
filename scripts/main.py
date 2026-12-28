@@ -222,29 +222,33 @@ def check_turnstile_solved(sb) -> bool:
         return False
 
 
-def wait_for_turnstile_success(sb, timeout: int = 30) -> bool:
+def wait_for_turnstile_success(sb, timeout: int = 60) -> bool:
+    """Click the Turnstile checkbox once and wait.
+
+    Clicking repeatedly while verification is running resets the widget
+    and ends in "Verification failed", so only re-click after a long
+    stall (widget likely expired/failed), at most 3 clicks total.
+    """
     log("等待 Turnstile 验证...")
     start = time.time()
-    last_click = 0
-    last_log = 0
+    clicks = 0
+    last_click = 0.0
     while time.time() - start < timeout:
         if check_turnstile_solved(sb):
             log("✅ Turnstile 验证成功")
             return True
         now = time.time()
-        if now - last_click > 3:
+        if clicks == 0 or (now - last_click > 25 and clicks < 3):
             try:
                 sb.uc_gui_click_captcha()
+                clicks += 1
                 last_click = now
-                if now - last_log > 10:
-                    log("尝试点击 Turnstile")
-                    last_log = now
+                log(f"尝试点击 Turnstile (第 {clicks} 次)")
             except Exception:
                 pass
         time.sleep(1)
     log("⏰ Turnstile 验证超时", "WARN")
     return False
-
 
 def extract_turnstile_token(sb) -> str:
     try:
@@ -314,7 +318,7 @@ def solve_turnstile_for_api(sb, identifier: str, timeout: int = 90) -> bool:
                 log("✅ Turnstile 已解决")
                 break
             now = time.time()
-            if now - last_click > 3:
+            if last_click == 0 or now - last_click > 25:
                 try:
                     sb.uc_gui_click_captcha()
                     last_click = now
@@ -577,13 +581,13 @@ def login(sb, email: str, password: str) -> bool:
         except TimeoutException:
             log("仍然未找到登录表单", "ERROR")
             return False
+    if not wait_for_turnstile_success(sb, timeout=60):
+        log("登录 Turnstile 未通过", "ERROR")
+        return False
     sb.type('input#login-email', email)
     time.sleep(0.5)
     sb.type('input#login-password', password)
     time.sleep(0.5)
-    if not wait_for_turnstile_success(sb, timeout=35):
-        log("登录 Turnstile 未通过", "ERROR")
-        return False    
     log("提交登录...")
     try:
         sb.click('button.auth-submit')
@@ -965,7 +969,13 @@ def process_account(idx: int, email: str, password: str, tg_token: str, tg_chat:
             user_data_dir=user_data_dir,
             chromium_arg=(
                 "--disable-blink-features=AutomationControlled"
-                + (f" --proxy-server={PROXY_SERVER}" if PROXY_SERVER else "")
+                + (
+                    f" --proxy-server={PROXY_SERVER}"
+                    " --disable-quic"
+                    " --force-webrtc-ip-handling-policy=disable_non_proxied_udp"
+                    if PROXY_SERVER
+                    else ""
+                )
             )) as sb:
         try:
             if not login(sb, email, password):
