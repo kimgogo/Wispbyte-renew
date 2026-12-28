@@ -60,6 +60,13 @@ jobs:
           PROXY_SUB_URL: ${{ secrets.PROXY_SUB_URL }}
         run: python -u scripts/setup_proxy.py
 
+      - name: 启用 WARP 网络
+        if: ${{ (inputs.proxy_mode || vars.PROXY_MODE) == 'warp' }}
+        uses: fscarmen/warp-on-actions@v1.3
+        with:
+          stack: dual
+          mode: client
+
       - name: 执行重启脚本
         if: ${{ github.event_name != 'workflow_dispatch' || !inputs.proxy_test }}
         env:

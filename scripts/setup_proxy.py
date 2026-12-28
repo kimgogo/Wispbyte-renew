@@ -192,11 +192,11 @@ def wait_egress(deadline_s=150):
 
 def main():
     mode = (os.environ.get("PROXY_MODE") or "residential").strip().lower()
-    if mode == "off":
-        log("PROXY_MODE=off, proxy disabled")
+    if mode in ("off", "warp"):
+        log(f"PROXY_MODE={mode}, mihomo proxy disabled")
         return
     if mode not in ("auto", "residential"):
-        fail(f"unknown PROXY_MODE={mode!r} (expected auto/residential/off)")
+        fail(f"unknown PROXY_MODE={mode!r} (expected auto/residential/warp/off)")
     sub_url = os.environ.get("PROXY_SUB_URL", "").strip()
     if not sub_url:
         fail("PROXY_SUB_URL secret is not set")
