@@ -60,20 +60,14 @@ def log(msg: str, level: str = "INFO"):
 def send_tg_photo(token: str, chat_id: str, photo_path: str, caption: str):
     if not token or not chat_id or not photo_path or not os.path.exists(photo_path):
         return
-    for proxies in (REQUEST_PROXIES, None):
-        try:
-            with open(photo_path, "rb") as f:
-                requests.post(f"https://api.telegram.org/bot{token}/sendPhoto",
-                              data={"chat_id": chat_id, "caption": caption}, files={"photo": f},
-                              proxies=proxies, timeout=30).raise_for_status()
-            log("Telegram 图片通知发送成功")
-            return
-        except Exception as e:
-            last_err = e
-            if proxies is None:
-                break
-            log("Telegram 经代理发送失败，改直连重试", "WARN")
-    log(f"Telegram 通知异常: {last_err}", "ERROR")
+    try:
+        with open(photo_path, "rb") as f:
+            requests.post(f"https://api.telegram.org/bot{token}/sendPhoto",
+                          data={"chat_id": chat_id, "caption": caption}, files={"photo": f},
+                          timeout=30).raise_for_status()
+        log("Telegram 图片通知发送成功")
+    except Exception as e:
+        log(f"Telegram 通知异常: {e}", "ERROR")
 
 
 def restart_warp():
