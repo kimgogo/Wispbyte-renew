@@ -965,7 +965,7 @@ def process_account(idx: int, email: str, password: str, tg_token: str, tg_chat:
     log(f"开始处理账号 {idx} | {mask_email(email)}")
     log(f"{'='*50}")
     user_data_dir = tempfile.mkdtemp(prefix=f"wisp_usr_{idx}_")
-    with SB(uc=True, test=True, locale="en", headed=False,
+    with SB(uc=True, test=True, locale="en", headed=os.environ.get("HEADED") == "1",
             user_data_dir=user_data_dir,
             chromium_arg=(
                 "--disable-blink-features=AutomationControlled"
