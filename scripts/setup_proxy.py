@@ -17,6 +17,7 @@ import shutil
 import subprocess
 import sys
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
@@ -72,6 +73,13 @@ def build_config(doc, mode):
     if mode == "residential" and not residential:
         fail("PROXY_MODE=residential but subscription has no openvpn nodes")
     if residential:
+        # A selector group can only switch to one of its own members, so the
+        # residential url-test group must be added to the landing group.
+        for group in groups:
+            if group.get("name") == GROUP_LANDING:
+                members = group.get("proxies") or []
+                if GROUP_RESIDENTIAL_AUTO not in members:
+                    group["proxies"] = [GROUP_RESIDENTIAL_AUTO] + members
         groups = groups + [
             {
                 "name": GROUP_RESIDENTIAL_AUTO,
@@ -146,11 +154,15 @@ def controller(method, path, body=None):
 
 
 def select_group(group, name):
-    controller(
-        "PUT",
-        "/proxies/" + urllib.parse.quote(group),
-        {"name": name},
-    )
+    try:
+        controller(
+            "PUT",
+            "/proxies/" + urllib.parse.quote(group),
+            {"name": name},
+        )
+    except urllib.error.HTTPError as exc:
+        body = exc.read().decode(errors="replace")[:300]
+        fail(f"select {group} -> {name} failed: HTTP {exc.code} {body}")
     log(f"group {group} -> {re.sub(r'[0-9.:]+', '#', name)}")
 
 
@@ -171,6 +183,10 @@ def wait_egress(deadline_s=150):
         except Exception as exc:  # node still handshaking / url-test pending
             last_err = f"{type(exc).__name__}: {exc}"[:160]
         time.sleep(5)
+    log_path = WORKDIR / "mihomo.log"
+    if log_path.exists():
+        tail = log_path.read_text(errors="replace").splitlines()[-30:]
+        print("\n".join(re.sub(r"\b\d+\.\d+\.\d+\.\d+\b", "<ip>", l) for l in tail))
     fail(f"proxy egress not working after {deadline_s}s ({last_err})")
 
 
