@@ -9,15 +9,6 @@ on:
         description: '指定邮箱账号（留空运行全部，多个用逗号分隔）'
         required: false
         default: ''
-      proxy_test:
-        description: '只测试代理连通性，不执行重启脚本'
-        required: false
-        type: boolean
-        default: false
-      proxy_mode:
-        description: '单次覆盖代理模式 residential/auto/off（留空用仓库变量 PROXY_MODE）'
-        required: false
-        default: ''
 
 permissions:
   actions: write
@@ -54,12 +45,12 @@ jobs:
       # 订阅链接在 Secret PROXY_SUB_URL 里,不要写进变量(公开仓库日志会明文显示变量值)
       - name: 设置代理 (mihomo)
         env:
-          PROXY_MODE: ${{ inputs.proxy_mode || vars.PROXY_MODE || 'residential' }}
+          PROXY_MODE: ${{ vars.PROXY_MODE || 'residential' }}
           PROXY_SUB_URL: ${{ secrets.PROXY_SUB_URL }}
         run: python -u scripts/setup_proxy.py
 
       - name: 启用 WARP 网络
-        if: ${{ (inputs.proxy_mode || vars.PROXY_MODE) == 'warp' }}
+        if: ${{ vars.PROXY_MODE == 'warp' }}
         uses: fscarmen/warp-on-actions@v1.3
         with:
           stack: dual
@@ -83,7 +74,6 @@ jobs:
         run: python -m camoufox fetch
 
       - name: 执行重启脚本
-        if: ${{ github.event_name != 'workflow_dispatch' || !inputs.proxy_test }}
         env:
           WISPBYTE_1: ${{ secrets.WISPBYTE_1 }}
           WISPBYTE_2: ${{ secrets.WISPBYTE_2 }}
@@ -93,7 +83,7 @@ jobs:
           TG_BOT_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
           TG_CHAT_ID: ${{ secrets.TG_CHAT_ID }}
           INPUT_ACCOUNTS: ${{ inputs.accounts }}
-          PROXY_MODE_ACTIVE: ${{ inputs.proxy_mode || vars.PROXY_MODE || 'residential' }}
+          PROXY_MODE_ACTIVE: ${{ vars.PROXY_MODE || 'residential' }}
         run: xvfb-run --auto-servernum --server-args="-screen 0 1920x1080x24" python -u scripts/main.py
 
 #      - name: 上传截图
@@ -107,7 +97,7 @@ jobs:
 
       # 更新时间到time.txt,避免6个月未更新导致工作流暂停
       - name: 🕒 更新时间
-        if: ${{ always() && (github.event_name != 'workflow_dispatch' || !inputs.proxy_test) }}
+        if: always()
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
@@ -121,7 +111,7 @@ jobs:
           fi
 
       - name: 清理历史运行记录
-        if: ${{ always() && (github.event_name != 'workflow_dispatch' || !inputs.proxy_test) }}
+        if: always()
         uses: Mattraks/delete-workflow-runs@v2
         with:
           token: ${{ github.token }}
