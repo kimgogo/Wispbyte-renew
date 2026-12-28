@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Start a local mihomo proxy from a Clash/mihomo subscription.
 
-Controlled by repository variable PROXY_MODE (auto / residential / off).
-The subscription URL itself comes from the PROXY_SUB_URL secret and is
-never printed. On success PROXY_SERVER is written to $GITHUB_ENV so the
-restart script (Chrome + Telegram requests) uses the proxy, while other
+The subscription URL comes from the PROXY_SUB_URL secret and is never
+printed. Traffic exits through the subscription's residential (OpenVPN)
+landing nodes. On success PROXY_SERVER is written to $GITHUB_ENV so the
+restart script (Camoufox + Telegram requests) uses the proxy, while other
 workflow steps (git push, run cleanup) stay direct.
 """
 
@@ -66,12 +66,12 @@ def fetch_subscription(url):
     return doc
 
 
-def build_config(doc, mode):
+def build_config(doc):
     proxies = doc["proxies"]
     groups = doc.get("proxy-groups") or []
     residential = [p["name"] for p in proxies if p.get("type") == "openvpn"]
-    if mode == "residential" and not residential:
-        fail("PROXY_MODE=residential but subscription has no openvpn nodes")
+    if not residential:
+        fail("subscription has no openvpn residential nodes")
     if residential:
         # A selector group can only switch to one of its own members, so the
         # residential url-test group must be added to the landing group.
@@ -191,25 +191,19 @@ def wait_egress(deadline_s=150):
 
 
 def main():
-    mode = (os.environ.get("PROXY_MODE") or "residential").strip().lower()
-    if mode in ("off", "warp"):
-        log(f"PROXY_MODE={mode}, mihomo proxy disabled")
-        return
-    if mode not in ("auto", "residential"):
-        fail(f"unknown PROXY_MODE={mode!r} (expected auto/residential/warp/off)")
     sub_url = os.environ.get("PROXY_SUB_URL", "").strip()
     if not sub_url:
         fail("PROXY_SUB_URL secret is not set")
 
     WORKDIR.mkdir(parents=True, exist_ok=True)
     doc = fetch_subscription(sub_url)
-    config = build_config(doc, mode)
+    config = build_config(doc)
     config_path = WORKDIR / "config.yaml"
     with open(config_path, "w", encoding="utf-8") as fh:
         yaml.safe_dump(config, fh, allow_unicode=True)
     config_path.chmod(0o600)
     log(
-        f"subscription ok: {len(config['proxies'])} nodes, mode={mode}"
+        f"subscription ok: {len(config['proxies'])} nodes"
     )
     if os.environ.get("PROXY_CONFIG_ONLY") == "1":
         log(f"config written to {config_path} (config-only mode)")
@@ -248,10 +242,7 @@ def main():
         fail("mihomo controller did not come up")
 
     select_group(GROUP_SELECT, GROUP_AUTO)
-    if mode == "residential":
-        select_group(GROUP_LANDING, GROUP_RESIDENTIAL_AUTO)
-    else:
-        select_group(GROUP_LANDING, GROUP_SELECT)
+    select_group(GROUP_LANDING, GROUP_RESIDENTIAL_AUTO)
 
     masked_ip = wait_egress()
     log(f"proxy egress ok, exit IP {masked_ip}")
@@ -270,7 +261,6 @@ def main():
     if github_env:
         with open(github_env, "a", encoding="utf-8") as fh:
             fh.write(f"PROXY_SERVER={PROXY_SERVER}\n")
-            fh.write(f"PROXY_MODE_ACTIVE={mode}\n")
     log(f"PROXY_SERVER={PROXY_SERVER} exported for the restart script")
 
 

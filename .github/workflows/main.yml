@@ -41,20 +41,12 @@ jobs:
           python -m pip install --upgrade pip
           pip install "camoufox[geoip]" requests pyyaml
 
-      # 代理模式由仓库变量 PROXY_MODE 控制: residential(住宅落地) / auto(自动选择) / off(直连)
-      # 订阅链接在 Secret PROXY_SUB_URL 里,不要写进变量(公开仓库日志会明文显示变量值)
+      # 住宅落地代理:订阅链接在 Secret PROXY_SUB_URL 里(公开仓库不要写进变量,日志会明文显示)
       - name: 设置代理 (mihomo)
         env:
-          PROXY_MODE: ${{ vars.PROXY_MODE || 'residential' }}
           PROXY_SUB_URL: ${{ secrets.PROXY_SUB_URL }}
         run: python -u scripts/setup_proxy.py
 
-      - name: 启用 WARP 网络
-        if: ${{ vars.PROXY_MODE == 'warp' }}
-        uses: fscarmen/warp-on-actions@v1.3
-        with:
-          stack: dual
-          mode: client
 
       - name: Resolve Camoufox dir
         id: cfp
@@ -83,7 +75,6 @@ jobs:
           TG_BOT_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
           TG_CHAT_ID: ${{ secrets.TG_CHAT_ID }}
           INPUT_ACCOUNTS: ${{ inputs.accounts }}
-          PROXY_MODE_ACTIVE: ${{ vars.PROXY_MODE || 'residential' }}
         run: xvfb-run --auto-servernum --server-args="-screen 0 1920x1080x24" python -u scripts/main.py
 
 #      - name: 上传截图

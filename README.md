@@ -42,19 +42,9 @@
 | `WISPBYTE_2` ... `WISPBYTE_5` | 更多账号（可选） | 同上格式 |
 | `TG_BOT_TOKEN` | Telegram Bot Token（可选） | `123456:ABC-DEF1234...` |
 | `TG_CHAT_ID` | Telegram Chat ID（可选） | `123456789` |
-| `PROXY_SUB_URL` | mihomo/Clash 订阅链接（代理开启时必填） | `https://example.com/sub?token=...` |
+| `PROXY_SUB_URL` | mihomo/Clash 订阅链接（必填，住宅落地代理） | `https://example.com/sub?token=...` |
 
-### 代理变量（PROXY_MODE）
-
-在 **Settings → Secrets and variables → Actions → Variables** 添加变量 `PROXY_MODE`，控制出口方式：
-
-| 值 | 说明 |
-|----|------|
-| `residential` | 住宅落地出口（默认，订阅里的 OpenVPN 住宅节点链式落地） |
-| `auto` | 自动选择出口（订阅里最快的 WG/MASQUE 节点） |
-| `off` | 不用代理，直连 |
-
-> 订阅链接含 token，只能放 Secret `PROXY_SUB_URL`，不要放变量：公开仓库的运行日志会明文显示变量值。
+> 订阅链接含 token，只能放 Secret `PROXY_SUB_URL`，不要放变量：公开仓库的运行日志会明文显示变量值。出口固定走订阅里的 OpenVPN 住宅节点链式落地。
 
 > 账号格式：`邮箱-----密码`，分隔符为 **五个连字符** `-----`。
 
