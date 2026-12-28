@@ -95,6 +95,10 @@ def send_tg_photo(token: str, chat_id: str, photo_path: str, caption: str):
         log(f"Telegram 通知异常: {e}", "ERROR")
 
 
+def mask_ip(ip: str) -> str:
+    return re.sub(r"(\d+\.\d+)\..*", r"\1.*.*", ip.strip())
+
+
 def rotate_proxy():
     """多账号之间重新测速选节点,尽量换一个出口 IP(避免同 IP 多账号风控)。"""
     if not PROXY_SERVER:
@@ -105,7 +109,7 @@ def rotate_proxy():
         old_ip = requests.get(
             "https://api.ipify.org", timeout=15, proxies=REQUEST_PROXIES
         ).text.strip()
-        log(f"当前出口 IP: {re.sub(r'(\d+\.\d+)\..*', r'\1.*.*', old_ip)}")
+        log(f"当前出口 IP: {mask_ip(old_ip)}")
     except Exception:
         pass
     try:
@@ -128,7 +132,7 @@ def rotate_proxy():
         new_ip = requests.get(
             "https://api.ipify.org", timeout=20, proxies=REQUEST_PROXIES
         ).text.strip()
-        log(f"代理轮换完成,新出口 IP: {re.sub(r'(\d+\.\d+)\..*', r'\1.*.*', new_ip)}")
+        log(f"代理轮换完成,新出口 IP: {mask_ip(new_ip)}")
         return True
     except Exception as e:
         log(f"代理轮换失败: {e}", "ERROR")
