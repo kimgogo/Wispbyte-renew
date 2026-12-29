@@ -70,6 +70,16 @@ def send_tg_photo(token: str, chat_id: str, photo_path: str, caption: str):
         log(f"Telegram 通知异常: {e}", "ERROR")
 
 
+def now_cst() -> str:
+    from zoneinfo import ZoneInfo
+    return datetime.now(ZoneInfo("Asia/Shanghai")).strftime("%Y-%m-%d %H:%M:%S")
+
+
+def tg_caption(title: str, status: str, lines) -> str:
+    body = "\n".join(lines)
+    return f"🖥️ {title} 续期通知\n\n{status}\n{body}\n⏱️ 续期时间: {now_cst()}"
+
+
 def restart_warp():
     log("正在重启 WARP 以更换 IP...")
     try:
@@ -1006,11 +1016,13 @@ def _process_account_once(idx: int, email: str, password: str, tg_token: str, tg
         page.set_default_timeout(30000)
         try:
             if not login(page, email, password):
-                send_tg_photo(tg_token, tg_chat, take_screenshot(page, idx, "login-fail"), f"❌ 登录失败\n账号: {email}\n\nWispbyte Auto Restart")
+                send_tg_photo(tg_token, tg_chat, take_screenshot(page, idx, "login-fail"),
+                              tg_caption("Wispbyte", "❌ 登录失败", [f"👤 续期账户: {mask_email(email)}"]))
                 return "login_fail"
             servers = get_servers(page)
             if not servers:
-                send_tg_photo(tg_token, tg_chat, take_screenshot(page, idx, "no-server"), f"❌ 未找到服务器\n账号: {email}\n\nWispbyte Auto Restart")
+                send_tg_photo(tg_token, tg_chat, take_screenshot(page, idx, "no-server"),
+                              tg_caption("Wispbyte", "❌ 未找到服务器", [f"👤 续期账户: {mask_email(email)}"]))
                 return "partial_fail"
             failed = deferred = 0
             for si, server_id in enumerate(servers, start=1):
@@ -1022,7 +1034,9 @@ def _process_account_once(idx: int, email: str, password: str, tg_token: str, tg
                 if has_console_connection_error(page):
                     log(f"❌ 控制台连接错误，跳过: {mask_server_id(server_id)}")
                     send_tg_photo(tg_token, tg_chat, take_screenshot(page, idx, f"console-error-{si}"),
-                                  f"⚠️ 控制台连接错误，跳过重启\n\n账号: {email}\n服务器: {server_id}\n\nWispbyte Auto Restart")
+                                  tg_caption("Wispbyte", "⚠️ 控制台连接错误，跳过重启",
+                                             [f"👤 续期账户: {mask_email(email)}",
+                                              f"🖥️ 服务器: {mask_server_id(server_id)}"]))
                     failed += 1
                     continue
                 status = restart_server(page, server_id)
@@ -1032,13 +1046,20 @@ def _process_account_once(idx: int, email: str, password: str, tg_token: str, tg
                     failed += 1
                 suffix = f"done-{si}" if len(servers) > 1 else "done"
                 shot = take_screenshot(page, idx, suffix)
-                icon, text = ("✅", "重启成功") if status == "ok" else (("⏸", "平台 CPU 惩罚冷却，跳过（解禁后自动补启）") if status == "deferred" else ("❌", "重启失败"))
-                send_tg_photo(tg_token, tg_chat, shot, f"{icon} {text}\n\n账号: {email}\n服务器: {server_id}\n\nWispbyte Auto Restart")
+                icon, text = ("✅", "续期成功") if status == "ok" else (("⏸", "平台 CPU 惩罚冷却，跳过（解禁后自动补启）") if status == "deferred" else ("❌", "续期失败"))
+                send_tg_photo(tg_token, tg_chat, shot,
+                              tg_caption("Wispbyte", f"{icon} {text}",
+                                         [f"👤 续期账户: {mask_email(email)}",
+                                          f"🖥️ 服务器: {mask_server_id(server_id)}",
+                                          "📊 状态: running" if status == "ok" else f"📊 状态: {status}"]))
             log(f"账号 {idx} 处理完成: 共 {len(servers)} 台，冷却跳过 {deferred} 台，失败 {failed} 台")
             return "ok" if failed == 0 else "partial_fail"
         except Exception as e:
             log(f"账号 {idx} 处理异常: {e}", "ERROR")
-            send_tg_photo(tg_token, tg_chat, take_screenshot(page, idx, "exception"), f"❌ 脚本异常\n账号: {email}\n信息: {str(e)[:200]}\n\nWispbyte Auto Restart")
+            send_tg_photo(tg_token, tg_chat, take_screenshot(page, idx, "exception"),
+                              tg_caption("Wispbyte", "❌ 脚本异常",
+                                         [f"👤 续期账户: {mask_email(email)}",
+                                          f"ℹ️ 信息: {str(e)[:200]}"]))
             return "exception"
         finally:
             try:
