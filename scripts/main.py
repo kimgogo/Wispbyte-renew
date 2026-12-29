@@ -57,15 +57,14 @@ def log(msg: str, level: str = "INFO"):
     logger.info(f"{ {'INFO': '[INFO]', 'WARN': '[WARN]', 'ERROR': '[ERROR]'}.get(level, '[INFO]') } {msg}")
 
 
-def send_tg_photo(token: str, chat_id: str, photo_path: str, caption: str):
-    if not token or not chat_id or not photo_path or not os.path.exists(photo_path):
+def send_tg_message(token: str, chat_id: str, text: str):
+    if not token or not chat_id:
         return
     try:
-        with open(photo_path, "rb") as f:
-            requests.post(f"https://api.telegram.org/bot{token}/sendPhoto",
-                          data={"chat_id": chat_id, "caption": caption}, files={"photo": f},
-                          timeout=30).raise_for_status()
-        log("Telegram 图片通知发送成功")
+        r = requests.post(f"https://api.telegram.org/bot{token}/sendMessage",
+                          data={"chat_id": chat_id, "text": text}, timeout=30)
+        r.raise_for_status()
+        log("Telegram 通知发送成功")
     except Exception as e:
         log(f"Telegram 通知异常: {e}", "ERROR")
 
@@ -1016,12 +1015,12 @@ def _process_account_once(idx: int, email: str, password: str, tg_token: str, tg
         page.set_default_timeout(30000)
         try:
             if not login(page, email, password):
-                send_tg_photo(tg_token, tg_chat, take_screenshot(page, idx, "login-fail"),
+                send_tg_message(tg_token, tg_chat,
                               tg_caption("Wispbyte", "❌ 登录失败", [f"👤 续期账户: {mask_email(email)}"]))
                 return "login_fail"
             servers = get_servers(page)
             if not servers:
-                send_tg_photo(tg_token, tg_chat, take_screenshot(page, idx, "no-server"),
+                send_tg_message(tg_token, tg_chat,
                               tg_caption("Wispbyte", "❌ 未找到服务器", [f"👤 续期账户: {mask_email(email)}"]))
                 return "partial_fail"
             failed = deferred = 0
@@ -1033,7 +1032,7 @@ def _process_account_once(idx: int, email: str, password: str, tg_token: str, tg
                 dismiss_guide_dialog(page)
                 if has_console_connection_error(page):
                     log(f"❌ 控制台连接错误，跳过: {mask_server_id(server_id)}")
-                    send_tg_photo(tg_token, tg_chat, take_screenshot(page, idx, f"console-error-{si}"),
+                    send_tg_message(tg_token, tg_chat,
                                   tg_caption("Wispbyte", "⚠️ 控制台连接错误，跳过重启",
                                              [f"👤 续期账户: {mask_email(email)}",
                                               f"🖥️ 服务器: {mask_server_id(server_id)}"]))
@@ -1044,10 +1043,8 @@ def _process_account_once(idx: int, email: str, password: str, tg_token: str, tg
                     deferred += 1
                 elif status != "ok":
                     failed += 1
-                suffix = f"done-{si}" if len(servers) > 1 else "done"
-                shot = take_screenshot(page, idx, suffix)
                 icon, text = ("✅", "续期成功") if status == "ok" else (("⏸", "平台 CPU 惩罚冷却，跳过（解禁后自动补启）") if status == "deferred" else ("❌", "续期失败"))
-                send_tg_photo(tg_token, tg_chat, shot,
+                send_tg_message(tg_token, tg_chat,
                               tg_caption("Wispbyte", f"{icon} {text}",
                                          [f"👤 续期账户: {mask_email(email)}",
                                           f"🖥️ 服务器: {mask_server_id(server_id)}",
@@ -1056,7 +1053,7 @@ def _process_account_once(idx: int, email: str, password: str, tg_token: str, tg
             return "ok" if failed == 0 else "partial_fail"
         except Exception as e:
             log(f"账号 {idx} 处理异常: {e}", "ERROR")
-            send_tg_photo(tg_token, tg_chat, take_screenshot(page, idx, "exception"),
+            send_tg_message(tg_token, tg_chat,
                               tg_caption("Wispbyte", "❌ 脚本异常",
                                          [f"👤 续期账户: {mask_email(email)}",
                                           f"ℹ️ 信息: {str(e)[:200]}"]))
