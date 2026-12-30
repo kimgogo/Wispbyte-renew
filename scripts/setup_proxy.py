@@ -78,8 +78,16 @@ def build_config(doc):
         for group in groups:
             if group.get("name") == GROUP_LANDING:
                 members = group.get("proxies") or []
-                if GROUP_RESIDENTIAL_AUTO not in members:
-                    group["proxies"] = [GROUP_RESIDENTIAL_AUTO] + members
+                # Individual residential nodes must also be members so the
+                # script can switch the landing to a specific node
+                # (re-running url-test usually re-picks the same fastest
+                # node, leaving the exit IP unchanged).
+                extra = [GROUP_RESIDENTIAL_AUTO] + [
+                    n for n in residential if n not in members
+                ]
+                group["proxies"] = extra + [
+                    m for m in members if m != GROUP_RESIDENTIAL_AUTO
+                ]
         groups = groups + [
             {
                 "name": GROUP_RESIDENTIAL_AUTO,
