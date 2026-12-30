@@ -109,33 +109,83 @@ def mask_ip(ip: str) -> str:
     return re.sub(r"(\d+\.\d+)\..*", r"\1.*.*", ip.strip())
 
 
+_ROTATE_INDEX = 0
+
+
+def _controller_json(method, path, body=None):
+    resp = requests.request(
+        method, f"http://127.0.0.1:9090{path}", json=body, timeout=15
+    )
+    resp.raise_for_status()
+    return resp.json() if resp.content else {}
+
+
 def rotate_proxy():
-    """换出口 IP：代理模式触发 mihomo 两组重新测速，WARP 兜底模式重连 WARP。"""
+    """换落地 IP：把落地选择切到另一个住宅节点。
+
+    只触发 url-test 重新测速通常还是选回最快那个节点，出口 IP 不变，
+    Turnstile 在同一 IP 上会一直失败；必须真正切换落地节点。
+    """
     if not PROXY_SERVER:
         return restart_warp()
-    log("正在轮换代理出口...")
+    log("正在轮换代理出口（换落地节点）...")
     try:
-        old_ip = requests.get("https://api.ipify.org", proxies=REQUEST_PROXIES, timeout=15).text
+        old_ip = requests.get(
+            "https://api.ipify.org", proxies=REQUEST_PROXIES, timeout=15
+        ).text.strip()
         log(f"当前出口 IP: {mask_ip(old_ip)}")
     except Exception:
         old_ip = ""
-    for group in ("⚡ 自动选择", "🏠 住宅自动"):
-        try:
-            requests.get(
-                f"http://127.0.0.1:9090/group/{group}/delay",
-                params={"url": "http://www.gstatic.com/generate_204", "timeout": 5000},
-                timeout=30,
-            )
-        except Exception as e:
-            log(f"代理组 {group} 重新测速异常: {e}", "WARN")
-    time.sleep(3)
     try:
-        new_ip = requests.get("https://api.ipify.org", proxies=REQUEST_PROXIES, timeout=15).text
-        log(f"代理轮换完成，新出口 IP: {mask_ip(new_ip)}")
-    except Exception as e:
-        log(f"代理轮换后出口检查异常: {e}", "WARN")
-    return True
+        from urllib.parse import quote
 
+        auto = _controller_json("GET", f"/proxies/{quote('🏠 住宅自动')}")
+        landing = _controller_json("GET", f"/proxies/{quote('🏠 落地选择')}")
+        nodes = auto.get("all") or []
+        if len(nodes) < 2:
+            raise RuntimeError("住宅节点不足 2 个，无法换落地")
+        current = landing.get("now")
+        if current == "🏠 住宅自动":
+            current = auto.get("now")
+        global _ROTATE_INDEX
+        chosen = current
+        for _ in range(len(nodes)):
+            _ROTATE_INDEX = (_ROTATE_INDEX + 1) % len(nodes)
+            if nodes[_ROTATE_INDEX] != current:
+                chosen = nodes[_ROTATE_INDEX]
+                break
+        _controller_json(
+            "PUT", f"/proxies/{quote('🏠 落地选择')}", {"name": chosen}
+        )
+        log("落地节点已切换到另一个住宅节点")
+    except Exception as e:
+        log(f"切换落地节点失败，退回重新测速: {e}", "WARN")
+        for group in ("⚡ 自动选择", "🏠 住宅自动"):
+            try:
+                requests.get(
+                    f"http://127.0.0.1:9090/group/{group}/delay",
+                    params={
+                        "url": "http://www.gstatic.com/generate_204",
+                        "timeout": 5000,
+                    },
+                    timeout=30,
+                )
+            except Exception:
+                pass
+    # 等新落地生效，确认出口 IP 已变化（OpenVPN 节点首次拨号需要时间）
+    for _ in range(10):
+        time.sleep(3)
+        try:
+            new_ip = requests.get(
+                "https://api.ipify.org", proxies=REQUEST_PROXIES, timeout=15
+            ).text.strip()
+        except Exception:
+            continue
+        if new_ip and new_ip != old_ip:
+            log(f"代理轮换完成，新出口 IP: {mask_ip(new_ip)}")
+            return True
+    log("代理轮换后出口 IP 未确认变化，继续尝试", "WARN")
+    return True
 
 def take_screenshot(page, account_index: int, suffix: str) -> str:
     filename = f"acc{account_index}-{suffix}-{datetime.now().strftime('%H%M%S')}.png"
@@ -1002,7 +1052,9 @@ def restart_server(page, identifier: str) -> str:
 
 
 # ====================== 账号处理 ======================
-def _process_account_once(idx: int, email: str, password: str, tg_token: str, tg_chat: str) -> str:
+def _process_account_once(idx: int, email: str, password: str):
+    """处理一个账号一次，返回 (status, 通知行)。通知由 main 汇总后一次发送。"""
+    lines = []
     # Wispbyte 靠广告盈利，内置 uBlock Origin 会触发它的 "Your ad blocker ate our ads" 拦截墙
     camou_kwargs = dict(headless=False, humanize=True, geoip=True, locale="en-US",
                         exclude_addons=[DefaultAddons.UBO], i_know_what_im_doing=True)
@@ -1015,14 +1067,12 @@ def _process_account_once(idx: int, email: str, password: str, tg_token: str, tg
         page.set_default_timeout(30000)
         try:
             if not login(page, email, password):
-                send_tg_message(tg_token, tg_chat,
-                              tg_caption("Wispbyte", "❌ 登录失败", [f"👤 续期账户: {mask_email(email)}"]))
-                return "login_fail"
+                lines = ["❌ 登录失败", f"👤 续期账户: {mask_email(email)}"]
+                return "login_fail", lines
             servers = get_servers(page)
             if not servers:
-                send_tg_message(tg_token, tg_chat,
-                              tg_caption("Wispbyte", "❌ 未找到服务器", [f"👤 续期账户: {mask_email(email)}"]))
-                return "partial_fail"
+                lines = ["❌ 未找到服务器", f"👤 续期账户: {mask_email(email)}"]
+                return "partial_fail", lines
             failed = deferred = 0
             for si, server_id in enumerate(servers, start=1):
                 console_url = CONSOLE_URL_TEMPLATE.format(identifier=server_id)
@@ -1032,10 +1082,9 @@ def _process_account_once(idx: int, email: str, password: str, tg_token: str, tg
                 dismiss_guide_dialog(page)
                 if has_console_connection_error(page):
                     log(f"❌ 控制台连接错误，跳过: {mask_server_id(server_id)}")
-                    send_tg_message(tg_token, tg_chat,
-                                  tg_caption("Wispbyte", "⚠️ 控制台连接错误，跳过重启",
-                                             [f"👤 续期账户: {mask_email(email)}",
-                                              f"🖥️ 服务器: {mask_server_id(server_id)}"]))
+                    lines.extend(["⚠️ 控制台连接错误，跳过重启",
+                                  f"👤 续期账户: {mask_email(email)}",
+                                  f"🖥️ 服务器: {mask_server_id(server_id)}", ""])
                     failed += 1
                     continue
                 status = restart_server(page, server_id)
@@ -1044,20 +1093,20 @@ def _process_account_once(idx: int, email: str, password: str, tg_token: str, tg
                 elif status != "ok":
                     failed += 1
                 icon, text = ("✅", "续期成功") if status == "ok" else (("⏸", "平台 CPU 惩罚冷却，跳过（解禁后自动补启）") if status == "deferred" else ("❌", "续期失败"))
-                send_tg_message(tg_token, tg_chat,
-                              tg_caption("Wispbyte", f"{icon} {text}",
-                                         [f"👤 续期账户: {mask_email(email)}",
-                                          f"🖥️ 服务器: {mask_server_id(server_id)}",
-                                          "📊 状态: running" if status == "ok" else f"📊 状态: {status}"]))
+                lines.extend([f"{icon} {text}",
+                              f"👤 续期账户: {mask_email(email)}",
+                              f"🖥️ 服务器: {mask_server_id(server_id)}",
+                              "📊 状态: running" if status == "ok" else f"📊 状态: {status}", ""])
             log(f"账号 {idx} 处理完成: 共 {len(servers)} 台，冷却跳过 {deferred} 台，失败 {failed} 台")
-            return "ok" if failed == 0 else "partial_fail"
+            if lines and lines[-1] == "":
+                lines.pop()
+            return ("ok" if failed == 0 else "partial_fail"), lines
         except Exception as e:
             log(f"账号 {idx} 处理异常: {e}", "ERROR")
-            send_tg_message(tg_token, tg_chat,
-                              tg_caption("Wispbyte", "❌ 脚本异常",
-                                         [f"👤 续期账户: {mask_email(email)}",
-                                          f"ℹ️ 信息: {str(e)[:200]}"]))
-            return "exception"
+            lines = ["❌ 脚本异常",
+                     f"👤 续期账户: {mask_email(email)}",
+                     f"ℹ️ 信息: {str(e)[:200]}"]
+            return "exception", lines
         finally:
             try:
                 page.close()
@@ -1065,23 +1114,26 @@ def _process_account_once(idx: int, email: str, password: str, tg_token: str, tg
                 pass
 
 
-def process_account(idx: int, email: str, password: str, tg_token: str, tg_chat: str) -> bool:
+def process_account(idx: int, email: str, password: str):
     log("=" * 50)
     log(f"开始处理账号 {idx} | {mask_email(email)}")
     log("=" * 50)
     max_attempts = 3
+    lines = []
     for attempt in range(1, max_attempts + 1):
         if attempt > 1:
             log(f"账号 {idx} 第 {attempt}/{max_attempts} 次尝试（新会话 + 新 IP）...", "WARN")
             rotate_proxy()
             time.sleep(5)
-        status = _process_account_once(idx, email, password, tg_token, tg_chat)
+        status, lines = _process_account_once(idx, email, password)
         if status == "ok":
-            return True
+            return True, lines
         if status == "partial_fail":
-            return False
+            return False, lines
         log(f"账号 {idx} 本次结果: {status}", "WARN")
-    return False
+    if lines:
+        lines[0] = lines[0] + f"（{max_attempts} 次尝试均失败）"
+    return False, lines
 
 
 def load_accounts() -> List[Tuple[str, str]]:
@@ -1135,12 +1187,21 @@ def main():
         log("未指定账号，运行全部账号")
 
     all_ok = True
+    summary_lines = []
     for order, (idx, email, password) in enumerate(selected):
         if order > 0:
             rotate_proxy()
-        all_ok = process_account(idx, email, password, tg_token, tg_chat) and all_ok
+            summary_lines.append("")
+        ok, lines = process_account(idx, email, password)
+        all_ok = ok and all_ok
+        summary_lines.extend(lines)
         if order < len(selected) - 1:
             time.sleep(5)
+    # 一次 action 只发一次通知，汇总所有账号结果
+    send_tg_message(tg_token, tg_chat,
+                    tg_caption("Wispbyte",
+                               "✅ 全部完成" if all_ok else "❌ 有账号失败",
+                               summary_lines))
     if all_ok:
         log("所有账号处理完毕")
         sys.exit(0)
